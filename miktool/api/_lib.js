@@ -19,11 +19,18 @@ exports.isAuth = (req) => {
 // RouterOS v7 REST API
 exports.ros = async (method, path, body) => {
   const auth = Buffer.from(`${process.env.ROUTER_USER}:${process.env.ROUTER_PASS}`).toString('base64');
-  const r = await fetch(process.env.ROUTER_URL.replace(/\/$/, '') + '/rest' + path, {
-    method,
-    headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let r;
+  try {
+    r = await fetch(process.env.ROUTER_URL.replace(/\/$/, '') + '/rest' + path, {
+      method,
+      headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (e) {
+    const c = e.cause ? (e.cause.code || e.cause.message) : e.message;
+    throw new Error('Tidak bisa terhubung ke router: ' + c);
+  }
   const t = await r.text();
   if (!r.ok) throw new Error(t || 'Router error ' + r.status);
   return t ? JSON.parse(t) : {};
