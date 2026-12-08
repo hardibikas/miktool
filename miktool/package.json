@@ -1,0 +1,7 @@
+{
+  "name": "mikhmon-vercel",
+  "private": true,
+  "dependencies": {
+    "node-routeros": "^1.6.0"
+  }
+}
