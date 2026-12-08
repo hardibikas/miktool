@@ -60,25 +60,37 @@ async function api(a, body) {
   return j;
 }
 
-function showLogin() { $('#login').classList.remove('hide'); $('#app').classList.add('hide'); }
+function showLogin() {
+  $('#login').classList.remove('hide'); $('#app').classList.add('hide');
+  if (!$('#lerr').textContent && $('#p').value) $('#lerr').textContent = 'Sesi ditolak server. Cek SESSION_SECRET di Vercel lalu Redeploy.';
+}
 async function login() {
-  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user: $('#u').value, pass: $('#p').value }) });
-  if (r.ok) { $('#login').classList.add('hide'); $('#app').classList.remove('hide'); go('dash'); }
-  else $('#lerr').textContent = (await r.json()).error;
+  $('#lerr').textContent = 'Memproses...';
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user: $('#u').value, pass: $('#p').value }) });
+    if (r.ok) { $('#lerr').textContent = ''; $('#login').classList.add('hide'); $('#app').classList.remove('hide'); go('dash'); return; }
+    let msg = 'Gagal (HTTP ' + r.status + ')';
+    try { msg = (await r.json()).error || msg; } catch (_) {}
+    $('#lerr').textContent = msg;
+  } catch (e) { $('#lerr').textContent = 'Error: ' + e.message; }
 }
 
+let seq = 0;
 function go(t) {
   tab = t;
+  $('#login').classList.add('hide'); $('#app').classList.remove('hide');
+  const my = ++seq;
   $('#nav').innerHTML = Object.entries(tabs).map(([k, v]) =>
     `<button class="${k === t ? 'on' : ''}" onclick="go('${k}')">${v}</button>`).join('');
   $('#err').textContent = '';
-  render().catch((e) => { if (e.message !== 'login') $('#err').textContent = e.message; });
+  $('#main').innerHTML = '<div class="card mu">Memuat...</div>';
+  render(my).catch((e) => { if (e.message !== 'login' && e.message !== 'stale') $('#err').textContent = e.message; });
 }
 
-async function render() {
+async function render(my) {
   const m = $('#main');
-  $('#app').classList.remove('hide');
+  const api = async (a) => { const r = await window.api(a); if (my !== seq) throw new Error('stale'); return r; };
   if (tab === 'dash') {
     const d = await api('dash');
     m.innerHTML = `<div class="grid">
