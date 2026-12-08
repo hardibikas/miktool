@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotspot Manager</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--tx:#1b2430;--mu:#6b7686;--pr:#1f6feb;--bd:#dde3ea;--rd:#d1343b}
+@media(prefers-color-scheme:dark){:root{--bg:#10151c;--card:#19212b;--tx:#e6ebf1;--mu:#8e9aab;--bd:#2a3441}}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--bd)}
+nav{display:flex;gap:4px;flex-wrap:wrap;padding:10px 16px}
+button,input,select{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+button{cursor:pointer}button.p,nav button.on{background:var(--pr);color:#fff;border-color:var(--pr)}
+button.d{color:var(--rd)}
+main{padding:0 16px 24px;max-width:1000px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.big{font-size:26px;font-weight:600}.mu{color:var(--mu)}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--bd);white-space:nowrap}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end}
+label{display:grid;gap:4px;color:var(--mu);font-size:12px}
+#login{max-width:320px;margin:15vh auto;display:grid;gap:10px}
+.v{display:inline-block;border:1px dashed var(--mu);padding:8px 12px;margin:4px;border-radius:6px;font-family:monospace}
+.hide{display:none}
+@media print{header,nav,form,.noprint{display:none}.card{border:0}}
+</style>
+</head>
+<body>
+<div id="login" class="card hide">
+  <h2 style="margin:0">Hotspot Manager</h2>
+  <input id="u" placeholder="Username" autocomplete="username">
+  <input id="p" type="password" placeholder="Password" autocomplete="current-password">
+  <button class="p" onclick="login()">Masuk</button>
+  <div id="lerr" style="color:var(--rd)"></div>
+</div>
+
+<div id="app" class="hide">
+  <header><strong>Hotspot Manager</strong><span id="err" style="color:var(--rd)"></span></header>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tabs = { dash: 'Dashboard', users: 'User', active: 'Aktif', gen: 'Generate Voucher' };
+let tab = 'dash';
+
+async function api(a, body) {
+  const r = await fetch('/api/data?a=' + a, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 401) { showLogin(); throw new Error('login'); }
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Error');
+  return j;
+}
+
+function showLogin() { $('#login').classList.remove('hide'); $('#app').classList.add('hide'); }
+async function login() {
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user: $('#u').value, pass: $('#p').value }) });
+  if (r.ok) { $('#login').classList.add('hide'); $('#app').classList.remove('hide'); go('dash'); }
+  else $('#lerr').textContent = (await r.json()).error;
+}
+
+function go(t) {
+  tab = t;
+  $('#nav').innerHTML = Object.entries(tabs).map(([k, v]) =>
+    `<button class="${k === t ? 'on' : ''}" onclick="go('${k}')">${v}</button>`).join('');
+  $('#err').textContent = '';
+  render().catch((e) => { if (e.message !== 'login') $('#err').textContent = e.message; });
+}
+
+async function render() {
+  const m = $('#main');
+  $('#app').classList.remove('hide');
+  if (tab === 'dash') {
+    const d = await api('dash');
+    m.innerHTML = `<div class="grid">
+      <div class="card"><div class="mu">User terdaftar</div><div class="big">${d.users}</div></div>
+      <div class="card"><div class="mu">Sedang aktif</div><div class="big">${d.active}</div></div>
+      <div class="card"><div class="mu">CPU</div><div class="big">${esc(d.cpu)}%</div></div></div>
+      <div class="card"><div>${esc(d.board)} &middot; RouterOS ${esc(d.version)}</div><div class="mu">Uptime ${esc(d.uptime)}</div></div>`;
+  } else if (tab === 'users') {
+    const u = await api('users');
+    m.innerHTML = `<div class="card wrap"><table><tr><th>User</th><th>Profile</th><th>Uptime</th><th>Limit</th><th>Komentar</th><th></th></tr>${
+      u.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.profile)}</td><td>${esc(x.uptime)}</td><td>${esc(x['limit-uptime'] || '-')}</td><td>${esc(x.comment || '')}</td>
+      <td><button class="d" onclick="del('${esc(x['.id'])}')">Hapus</button></td></tr>`).join('')}</table></div>`;
+  } else if (tab === 'active') {
+    const u = await api('active');
+    m.innerHTML = `<div class="card wrap"><table><tr><th>User</th><th>IP</th><th>MAC</th><th>Uptime</th><th></th></tr>${
+      u.map((x) => `<tr><td>${esc(x.user)}</td><td>${esc(x.address)}</td><td>${esc(x['mac-address'])}</td><td>${esc(x.uptime)}</td>
+      <td><button class="d" onclick="kick('${esc(x['.id'])}')">Kick</button></td></tr>`).join('')}</table></div>`;
+  } else if (tab === 'gen') {
+    const p = await api('profiles');
+    m.innerHTML = `<div class="card"><form onsubmit="gen(event)">
+      <label>Jumlah<input name="qty" type="number" value="10" min="1" max="100"></label>
+      <label>Prefix<input name="prefix" placeholder="mis. wf-"></label>
+      <label>Panjang kode<input name="len" type="number" value="5" min="4" max="12"></label>
+      <label>Mode<select name="mode"><option value="same">User = Password</option><option value="diff">User &amp; Password beda</option></select></label>
+      <label>Profile<select name="profile">${p.map((x) => `<option>${esc(x.name)}</option>`).join('')}</select></label>
+      <label>Limit waktu<input name="limitUptime" placeholder="mis. 3h atau 1d"></label>
+      <label>Komentar<input name="comment" placeholder="opsional"></label>
+      <button class="p">Generate</button></form></div><div id="out"></div>`;
+  }
+}
+
+async function gen(e) {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const btn = e.target.querySelector('button'); btn.disabled = true;
+  try {
+    const r = await api('gen', f);
+    $('#out').innerHTML = `<div class="card"><button class="noprint" onclick="print()">Cetak</button><div>${
+      r.vouchers.map((v) => `<span class="v">${esc(v.name)}${v.name === v.password ? '' : ' / ' + esc(v.password)}</span>`).join('')}</div></div>`;
+  } catch (er) { $('#err').textContent = er.message; }
+  btn.disabled = false;
+}
+async function del(id) { if (confirm('Hapus user ini?')) { await api('del', { id }); go('users'); } }
+async function kick(id) { await api('kick', { id }); go('active'); }
+
+api('dash').then(() => go('dash')).catch(() => showLogin());
+</script>
+</body>
+</html>
