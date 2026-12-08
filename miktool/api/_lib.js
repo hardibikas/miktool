@@ -16,22 +16,38 @@ exports.isAuth = (req) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b) && Date.now() < +m[1];
 };
 
-// RouterOS v7 REST API
+// Koneksi via RouterOS API (sama seperti Mikhmon), bisa untuk v6 dan v7
+const { RouterOSAPI } = require('node-routeros');
+
 exports.ros = async (method, path, body) => {
-  const auth = Buffer.from(`${process.env.ROUTER_USER}:${process.env.ROUTER_PASS}`).toString('base64');
-  let r;
-  try {
-    r = await fetch(process.env.ROUTER_URL.replace(/\/$/, '') + '/rest' + path, {
-      method,
-      headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch (e) {
-    const c = e.cause ? (e.cause.code || e.cause.message) : e.message;
-    throw new Error('Tidak bisa terhubung ke router: ' + c);
+  const conn = new RouterOSAPI({
+    host: process.env.ROUTER_HOST,
+    port: parseInt(process.env.ROUTER_PORT) || 8728,
+    user: process.env.ROUTER_USER,
+    password: process.env.ROUTER_PASS,
+    timeout: 8,
+  });
+  conn.on('error', () => {});
+
+  let cmd, args = [];
+  if (method === 'GET') cmd = path + '/print';
+  else if (method === 'PUT') {
+    cmd = path + '/add';
+    args = Object.entries(body || {}).map(([k, v]) => `=${k}=${v}`);
+  } else {
+    const i = path.lastIndexOf('/');
+    cmd = path.slice(0, i) + '/remove';
+    args = ['=.id=' + decodeURIComponent(path.slice(i + 1))];
   }
-  const t = await r.text();
-  if (!r.ok) throw new Error(t || 'Router error ' + r.status);
-  return t ? JSON.parse(t) : {};
+
+  try {
+    await conn.connect();
+  } catch (e) {
+    throw new Error('Tidak bisa terhubung ke router: ' + (e.errno || e.code || e.message));
+  }
+  try {
+    return await conn.write([cmd, ...args]);
+  } finally {
+    try { conn.close(); } catch (_) {}
+  }
 };
